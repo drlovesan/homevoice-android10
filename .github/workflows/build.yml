@@ -1,0 +1,35 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Patch for Android 10
+        run: |
+          sed -i 's/minSdk = 30/minSdk = 29/' app/build.gradle.kts
+          F=app/src/main/java/de/homevoice/assistant/service/AssistantService.kt
+          sed -i 's/notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)/notification(), if (android.os.Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)/' $F
+          grep -q 'minSdk = 29' app/build.gradle.kts
+          grep -q 'SDK_INT >= 30' $F
+      - name: Build
+        run: bash gradlew assembleDebug --no-daemon
+      - name: Check for other Android 11 calls
+        continue-on-error: true
+        run: |
+          bash gradlew :app:lintDebug --no-daemon || true
+          grep -h -A3 'id="NewApi"' app/build/reports/lint-results-debug.xml || echo "No NewApi findings in the report"
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk zaryab.apk
+          gh release create build-${{ github.run_number }} zaryab.apk --title "Build ${{ github.run_number }}" --notes "Android 10 build" --repo ${{ github.repository }}
