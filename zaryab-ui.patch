@@ -1,0 +1,533 @@
+diff --git a/app/src/main/java/de/homevoice/assistant/MainActivity.kt b/app/src/main/java/de/homevoice/assistant/MainActivity.kt
+index dc7bc53..2e4ecea 100644
+--- a/app/src/main/java/de/homevoice/assistant/MainActivity.kt
++++ b/app/src/main/java/de/homevoice/assistant/MainActivity.kt
+@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity() {
+     }
+ 
+     private fun setupHint(url: String?): String =
+-        "Einrichtung im Browser: ${url ?: "(kein WLAN)"} · PIN ${container.settings.webPin}"
++        "Set up in a browser: ${url ?: "(no Wi-Fi)"}  PIN ${container.settings.webPin}"
+ 
+     private fun hideSystemBars() {
+         WindowInsetsControllerCompat(window, window.decorView).apply {
+diff --git a/app/src/main/java/de/homevoice/assistant/service/ConversationController.kt b/app/src/main/java/de/homevoice/assistant/service/ConversationController.kt
+index 022293f..e6578de 100644
+--- a/app/src/main/java/de/homevoice/assistant/service/ConversationController.kt
++++ b/app/src/main/java/de/homevoice/assistant/service/ConversationController.kt
+@@ -134,7 +134,7 @@ class ConversationController(
+     fun start() {
+         if (_status.value.running) return
+         if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+-            _status.update { it.copy(error = "Mikrofon-Berechtigung fehlt") }
++            _status.update { it.copy(error = "Microphone permission is missing") }
+             return
+         }
+         _status.update { it.copy(running = true, error = null) }
+@@ -218,7 +218,7 @@ class ConversationController(
+                 Log.i(TAG, "Microphone on")
+             } catch (e: Exception) {
+                 Log.e(TAG, "Microphone start failed", e)
+-                _status.update { it.copy(error = "Mikrofon: ${e.message}") }
++                _status.update { it.copy(error = "Microphone: ${e.message}") }
+             }
+         }
+         _status.update { it.copy(micMuted = muted) }
+@@ -541,7 +541,7 @@ class ConversationController(
+         val s = settings
+         if (s.geminiApiKey.isBlank()) {
+             earcons.play(Earcons.Tone.ERROR)
+-            showError("Kein Gemini API-Key hinterlegt")
++            showError("No Gemini API key has been added")
+             return
+         }
+         earcons.play(Earcons.Tone.WAKE)
+@@ -599,7 +599,7 @@ class ConversationController(
+                     is LiveEvent.Server -> handle(live, event.event)?.let { failure = it }
+                     is LiveEvent.Failure -> failure = "Verbindung fehlgeschlagen: ${event.message}"
+                     is LiveEvent.Closed -> if (event.code != 1000 && session === live) {
+-                        failure = "Gemini hat die Verbindung beendet (${event.code}): ${event.reason}"
++                        failure = "Gemini closed the connection (${event.code}): ${event.reason}"
+                     }
+                 }
+             }
+@@ -715,7 +715,7 @@ class ConversationController(
+             val waitingForAnswer = awaitingResponseSince != 0L && now - awaitingResponseSince < RESPONSE_WAIT_MS
+             when {
+                 !sessionReady && now - sessionStartedAt > CONNECT_TIMEOUT_MS ->
+-                    endSession("Zeitüberschreitung beim Verbinden mit Gemini")
++                    endSession("Connecting to Gemini took too long")
+                 now - sessionStartedAt > MAX_SESSION_MS -> endSession(null)
+                 endAt != 0L && now - endAt > END_HARD_LIMIT_MS -> endSession(null)
+                 // end_conversation: finish as soon as the already queued goodbye has been played.
+diff --git a/app/src/main/java/de/homevoice/assistant/ui/HomeScreen.kt b/app/src/main/java/de/homevoice/assistant/ui/HomeScreen.kt
+index cce9906..0b0cda9 100644
+--- a/app/src/main/java/de/homevoice/assistant/ui/HomeScreen.kt
++++ b/app/src/main/java/de/homevoice/assistant/ui/HomeScreen.kt
+@@ -28,6 +28,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.widthIn
++import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+@@ -77,7 +80,6 @@ import de.homevoice.assistant.service.AssistantState
+ import de.homevoice.assistant.service.AssistantStatus
+ import de.homevoice.assistant.settings.Settings
+ import de.homevoice.assistant.slideshow.Photo
+-import de.homevoice.assistant.text.GermanNumbers
+ import de.homevoice.assistant.timer.TimerEntry
+ import de.homevoice.assistant.ui.theme.Palette
+ import de.homevoice.vision.Shot
+@@ -110,7 +112,9 @@ fun HomeScreen(
+     onLongPress: () -> Unit,
+     onToggleMic: () -> Unit,
+ ) {
+-    val scale = (LocalConfiguration.current.screenHeightDp / 420f).coerceIn(0.8f, 1.5f)
++    // The shorter side decides the size, so a tall phone screen is not blown up.
++    val config = LocalConfiguration.current
++    val scale = (minOf(config.screenWidthDp, config.screenHeightDp) / 420f).coerceIn(0.85f, 1.15f)
+     CompositionLocalProvider(LocalUiScale provides scale) {
+         HomeContent(settings, status, photos, timers, ringing, night, setupHint, setupCard, nowPlaying, onMediaAction, onTap, onLongPress, onToggleMic)
+     }
+@@ -154,35 +158,29 @@ private fun HomeContent(
+             }
+         }
+ 
+-        // Scrim so the clock stays readable on bright photos.
+-        Box(
+-            Modifier
+-                .fillMaxSize()
+-                .background(
+-                    Brush.verticalGradient(
+-                        0.0f to Color.Black.copy(alpha = 0.35f),
+-                        0.25f to Color.Transparent,
+-                        0.6f to Color.Transparent,
+-                        1.0f to Color.Black.copy(alpha = 0.65f),
+-                    )
+-                )
+-        )
++        // Scrim so text stays readable on bright photos.
++        if (photos.isNotEmpty() && !night) {
++            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
++        }
+ 
+-        Clock(
+-            nowMillis = now,
+-            showSeconds = settings.showSeconds,
+-            modifier = Modifier
+-                .align(Alignment.BottomStart)
+-                .padding(start = 48.sdp, bottom = 40.sdp)
+-                .alpha(if (night) 0.45f else 1f),
+-        )
++        val talking = status.state in setOf(AssistantState.CONNECTING, AssistantState.LISTENING, AssistantState.SPEAKING) &&
++            (readable(status.userText).isNotEmpty() || readable(status.modelText).isNotEmpty())
+ 
+-        TimerChips(
+-            timers = timers,
+-            nowMillis = now,
+-            // Leave the corner to the microphone button.
+-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 24.sdp, end = 24.sdp + MIC_BUTTON_SIZE.sdp + 12.sdp),
+-        )
++        AnimatedVisibility(
++            visible = !talking,
++            enter = fadeIn(), exit = fadeOut(),
++            modifier = Modifier.align(Alignment.Center).padding(bottom = 80.sdp),
++        ) {
++            Clock(nowMillis = now, showSeconds = settings.showSeconds, modifier = Modifier.alpha(if (night) 0.45f else 1f))
++        }
++
++        Column(
++            Modifier.align(Alignment.TopStart).padding(start = 20.sdp, top = 24.sdp, end = 84.sdp),
++            verticalArrangement = Arrangement.spacedBy(10.sdp),
++        ) {
++            StatusPill(status)
++            Notices(status, setupHint)
++        }
+ 
+         MicButton(
+             muted = status.micMuted,
+@@ -190,30 +188,38 @@ private fun HomeContent(
+             modifier = Modifier.align(Alignment.TopEnd).padding(top = 20.sdp, end = 20.sdp),
+         )
+ 
+-        StatusHint(status, setupHint, photosEmpty = photos.isEmpty() && !night, modifier = Modifier.align(Alignment.TopStart).padding(24.sdp))
++        TimerChips(
++            timers = timers,
++            nowMillis = now,
++            modifier = Modifier.align(Alignment.TopEnd).padding(top = 88.sdp, end = 20.sdp),
++        )
+ 
+-        Transcript(status, modifier = Modifier.align(Alignment.Center).padding(horizontal = 64.sdp))
++        Conversation(
++            status,
++            visible = talking,
++            modifier = Modifier.align(Alignment.BottomCenter).padding(start = 16.sdp, end = 16.sdp, bottom = 136.sdp),
++        )
+ 
+-        if (nowPlaying != null && !night) {
++        if (nowPlaying != null && !night && !talking) {
+             NowPlayingWidget(
+                 now = nowPlaying,
+                 onAction = onMediaAction,
+-                unit = 16.sdp,
+-                text = 18.ssp,
+-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 24.sdp, bottom = 40.sdp),
++                unit = 14.sdp,
++                text = 15.ssp,
++                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 136.sdp),
+             )
+         }
+ 
+-        if (status.micMuted) {
+-            MutedBar(Modifier.align(Alignment.BottomCenter))
+-        } else {
+-            LightBar(status.state, modifier = Modifier.align(Alignment.BottomCenter))
+-        }
++        Orb(
++            state = status.state,
++            muted = status.micMuted,
++            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.sdp).alpha(if (night) 0.45f else 1f),
++        )
+ 
+         AnimatedVisibility(
+             visible = status.enrollment != null,
+             enter = fadeIn(), exit = fadeOut(),
+-            modifier = Modifier.align(Alignment.Center).padding(horizontal = 32.sdp),
++            modifier = Modifier.align(Alignment.Center).padding(horizontal = 24.sdp),
+         ) {
+             status.enrollment?.let { (name, sentence) -> EnrollmentCard(name, sentence) }
+         }
+@@ -221,7 +227,7 @@ private fun HomeContent(
+         AnimatedVisibility(
+             visible = setupCard != null,
+             enter = fadeIn(), exit = fadeOut(),
+-            modifier = Modifier.align(Alignment.Center),
++            modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.sdp),
+         ) {
+             setupCard?.let { (url, pin) -> SetupCard(url, pin) }
+         }
+@@ -232,6 +238,10 @@ private fun HomeContent(
+     }
+ }
+ 
++/** The app speaks Urdu and English; speech-to-text sometimes writes Urdu in Hindi letters, which is hidden. */
++private fun readable(text: String): String =
++    if (text.any { it in '\u0900'..'\u097F' }) "" else text.trim()
++
+ @Composable
+ private fun Slideshow(photos: List<Photo>, intervalSeconds: Int) {
+     val context = LocalContext.current
+@@ -296,47 +306,30 @@ private fun EmptyBackground() {
+     Box(
+         Modifier
+             .fillMaxSize()
+-            .background(Brush.linearGradient(listOf(Color(0xFF0F2027), Color(0xFF203A43), Color(0xFF2C5364))))
++            .background(Brush.verticalGradient(listOf(Color(0xFF0C1230), Color(0xFF17214A))))
+     )
+ }
+ 
+-private val timeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMAN)
+-private val secondsFormat = DateTimeFormatter.ofPattern(":ss", Locale.GERMAN)
+-private val dateFormat = DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN)
++private val timeFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
++private val secondsFormat = DateTimeFormatter.ofPattern(":ss", Locale.ENGLISH)
++private val dateFormat = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)
+ 
+ @Composable
+ private fun Clock(nowMillis: Long, showSeconds: Boolean, modifier: Modifier) {
+     val now = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMillis), java.time.ZoneId.systemDefault())
+-    // Soft shadow keeps white text readable on bright photos.
+-    val readable = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 2f), blurRadius = 10f))
+-    Column(modifier) {
++    val shadow = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.5f), Offset(0f, 2f), blurRadius = 10f))
++    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+         Row(verticalAlignment = Alignment.Bottom) {
+-            Text(
+-                now.format(timeFormat),
+-                color = Color.White,
+-                fontSize = 128.ssp,
+-                fontWeight = FontWeight.ExtraLight,
+-                lineHeight = 128.ssp,
+-                style = readable,
+-            )
++            Text(now.format(timeFormat), color = Palette.Text, fontSize = 80.ssp, fontWeight = FontWeight.Light, lineHeight = 84.ssp, style = shadow)
+             if (showSeconds) {
+                 Text(
+                     now.format(secondsFormat),
+-                    color = Color.White.copy(alpha = 0.7f),
+-                    fontSize = 48.ssp,
+-                    fontWeight = FontWeight.ExtraLight,
+-                    style = readable,
+-                    modifier = Modifier.padding(bottom = 18.sdp),
++                    color = Palette.Muted, fontSize = 28.ssp, fontWeight = FontWeight.Light, style = shadow,
++                    modifier = Modifier.padding(bottom = 12.sdp),
+                 )
+             }
+         }
+-        Text(
+-            now.format(dateFormat),
+-            color = Color.White.copy(alpha = 0.85f),
+-            fontSize = 30.ssp,
+-            fontWeight = FontWeight.Normal,
+-            style = readable,
+-        )
++        Text(now.format(dateFormat), color = Palette.Muted, fontSize = 17.ssp, style = shadow)
+     }
+ }
+ 
+@@ -348,15 +341,15 @@ private fun TimerChips(timers: List<TimerEntry>, nowMillis: Long, modifier: Modi
+             Row(
+                 Modifier
+                     .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50))
+-                    .padding(horizontal = 20.sdp, vertical = 10.sdp),
++                    .padding(horizontal = 14.sdp, vertical = 7.sdp),
+                 verticalAlignment = Alignment.CenterVertically,
+             ) {
+                 Text(
+                     (t.label ?: "Timer") + "  ",
+                     color = Color.White.copy(alpha = 0.8f),
+-                    fontSize = 22.ssp,
++                    fontSize = 14.ssp,
+                 )
+-                Text(formatDuration(remaining), color = Color.White, fontSize = 26.ssp, fontWeight = FontWeight.Medium)
++                Text(formatDuration(remaining), color = Color.White, fontSize = 16.ssp, fontWeight = FontWeight.Medium)
+             }
+         }
+     }
+@@ -370,88 +363,105 @@ internal fun formatDuration(seconds: Long): String {
+ }
+ 
+ @Composable
+-private fun StatusHint(status: AssistantStatus, setupHint: String?, photosEmpty: Boolean, modifier: Modifier) {
++private fun StatusPill(status: AssistantStatus) {
++    val (label, color) = when {
++        status.micMuted -> "Microphone off" to Palette.Error
++        status.state == AssistantState.CONNECTING -> "Connecting" to Palette.Connecting
++        status.state == AssistantState.LISTENING -> "Listening" to Palette.Listening
++        status.state == AssistantState.SPEAKING -> "Speaking" to Palette.Speaking
++        status.state == AssistantState.ERROR -> "Something went wrong" to Palette.Error
++        !status.running -> "Assistant stopped" to Palette.Muted
++        else -> "Say \u201CHey Zaryab\u201D" to Palette.Muted
++    }
++    Row(
++        Modifier.background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(50)).padding(horizontal = 14.sdp, vertical = 8.sdp),
++        verticalAlignment = Alignment.CenterVertically,
++        horizontalArrangement = Arrangement.spacedBy(8.sdp),
++    ) {
++        Box(Modifier.size(8.sdp).clip(CircleShape).background(color))
++        Text(label, color = Palette.Text, fontSize = 14.ssp)
++    }
++}
++
++@Composable
++private fun Notices(status: AssistantStatus, setupHint: String?) {
+     val lines = buildList {
+         setupHint?.let { add(it) }
+-        status.error?.takeIf { status.state == AssistantState.ERROR }?.let { add(it) }
++        status.error?.takeIf { status.state == AssistantState.ERROR || !status.running }?.let { add(it) }
+         status.hotwordError?.let { add(it) }
+-        if (!status.running && status.error == null) add("Assistent gestoppt")
+-        if (photosEmpty) add("Fotos über die Einrichtung im Browser hochladen")
+     }
+     if (lines.isEmpty()) return
+     Column(
+-        modifier
+-            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(12.sdp))
+-            .padding(horizontal = 14.sdp, vertical = 8.sdp)
++        Modifier.background(Palette.Error.copy(alpha = 0.18f), RoundedCornerShape(12.sdp)).padding(horizontal = 14.sdp, vertical = 10.sdp),
++        verticalArrangement = Arrangement.spacedBy(4.sdp),
+     ) {
+-        lines.forEach { Text(it, color = Color.White.copy(alpha = 0.85f), fontSize = 16.ssp) }
++        lines.forEach { Text(it.take(240), color = Palette.Text, fontSize = 13.ssp, lineHeight = 18.ssp) }
+     }
+ }
+ 
+ @Composable
+-private fun Transcript(status: AssistantStatus, modifier: Modifier) {
+-    val active = status.state in setOf(AssistantState.CONNECTING, AssistantState.LISTENING, AssistantState.SPEAKING)
+-    AnimatedVisibility(visible = active && (status.userText.isNotBlank() || status.modelText.isNotBlank()),
+-        enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
++private fun Conversation(status: AssistantStatus, visible: Boolean, modifier: Modifier) {
++    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.5f).dp
++    val scroll = rememberScrollState()
++    // Follow the reply as it grows.
++    LaunchedEffect(status.modelText, scroll.maxValue) { scroll.animateScrollTo(scroll.maxValue) }
++    AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut(), modifier = modifier) {
++        val said = readable(status.userText)
++        val reply = readable(status.modelText)
+         Column(
+             Modifier
+-                .widthIn(max = 900.sdp)
+-                .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(24.sdp))
+-                .padding(horizontal = 32.sdp, vertical = 24.sdp),
+-            horizontalAlignment = Alignment.CenterHorizontally,
+-            verticalArrangement = Arrangement.spacedBy(12.sdp),
++                .widthIn(max = 560.dp)
++                .fillMaxWidth()
++                .heightIn(max = maxHeight)
++                .background(Color.Black.copy(alpha = 0.4f), RoundedCornerShape(20.sdp))
++                .verticalScroll(scroll)
++                .padding(horizontal = 18.sdp, vertical = 16.sdp),
++            verticalArrangement = Arrangement.spacedBy(10.sdp),
+         ) {
+-            if (status.userText.isNotBlank()) {
+-                Text(
+-                    GermanNumbers.normalize(status.userText.trim()).takeLast(200),
+-                    color = Color.White.copy(alpha = 0.65f),
+-                    fontSize = 22.ssp,
+-                    textAlign = TextAlign.Center,
+-                )
++            if (said.isNotEmpty()) {
++                Text(said.takeLast(200), color = Palette.Muted, fontSize = 14.ssp, lineHeight = 22.ssp,
++                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+             }
+-            if (status.modelText.isNotBlank()) {
+-                Text(
+-                    GermanNumbers.normalize(status.modelText.trim()).takeLast(400),
+-                    color = Color.White,
+-                    fontSize = 30.ssp,
+-                    textAlign = TextAlign.Center,
+-                    lineHeight = 38.ssp,
+-                )
++            if (reply.isNotEmpty()) {
++                Text(reply, color = Palette.Text, fontSize = 19.ssp, lineHeight = 32.ssp,
++                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+             }
+         }
+     }
+ }
+ 
+-/** Echo-style glowing bar at the bottom edge showing the assistant state. */
++/** The assistant's presence: a gold drop of light ("zar" is gold) that changes with what it is doing. */
+ @Composable
+-private fun LightBar(state: AssistantState, modifier: Modifier) {
+-    // Return before creating the infinite transition, otherwise it animates every frame while idle.
+-    if (state == AssistantState.IDLE) return
+-    val color = when (state) {
+-        AssistantState.IDLE -> Color.Transparent
+-        AssistantState.CONNECTING -> Palette.Connecting
+-        AssistantState.LISTENING -> Palette.Listening
+-        AssistantState.SPEAKING -> Palette.Speaking
+-        AssistantState.ERROR -> Palette.Error
++private fun Orb(state: AssistantState, muted: Boolean, modifier: Modifier) {
++    val color = when {
++        muted -> Palette.Error
++        state == AssistantState.LISTENING -> Palette.Listening
++        state == AssistantState.CONNECTING -> Palette.Connecting
++        state == AssistantState.ERROR -> Palette.Error
++        else -> Palette.Speaking
+     }
+-    val period = when (state) {
+-        AssistantState.SPEAKING -> 500
+-        AssistantState.CONNECTING -> 700
+-        else -> 1400
++    // No endless animation while idle: it would redraw every frame on an always-on screen.
++    if (muted || state == AssistantState.IDLE || state == AssistantState.ERROR) {
++        OrbDrawing(color, 0f, modifier)
++    } else {
++        val pulse by rememberInfiniteTransition(label = "orb").animateFloat(
++            initialValue = 0f,
++            targetValue = 1f,
++            animationSpec = infiniteRepeatable(tween(if (state == AssistantState.SPEAKING) 600 else 1200), RepeatMode.Reverse),
++            label = "orbPulse",
++        )
++        OrbDrawing(color, pulse, modifier)
++    }
++}
++
++@Composable
++private fun OrbDrawing(color: Color, pulse: Float, modifier: Modifier) {
++    Canvas(modifier.size(92.sdp)) {
++        val r = size.minDimension / 2
++        drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.35f), Color.Transparent), center = center, radius = r), radius = r)
++        drawCircle(color.copy(alpha = 0.5f), radius = r * (0.5f + 0.22f * pulse), style = Stroke(r * 0.025f))
++        drawCircle(color, radius = r * (0.30f + 0.08f * pulse))
+     }
+-    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
+-        initialValue = 0.45f,
+-        targetValue = 1f,
+-        animationSpec = infiniteRepeatable(tween(period), RepeatMode.Reverse),
+-        label = "pulseAlpha",
+-    )
+-    Box(
+-        modifier
+-            .fillMaxWidth()
+-            .height(56.sdp)
+-            .alpha(pulse)
+-            .background(Brush.verticalGradient(listOf(Color.Transparent, color.copy(alpha = 0.55f), color)))
+-    )
+ }
+ 
+ private const val MIC_BUTTON_SIZE = 52
+@@ -513,8 +523,8 @@ private fun EnrollmentCard(name: String, sentence: String) {
+         horizontalAlignment = Alignment.CenterHorizontally,
+         verticalArrangement = Arrangement.spacedBy(12.sdp),
+     ) {
+-        Text("Stimmprobe für $name – bitte vorlesen:", color = Palette.Listening, fontSize = 22.ssp)
+-        Text(sentence, color = Color.White, fontSize = 30.ssp, textAlign = TextAlign.Center, lineHeight = 38.ssp)
++        Text("Voice sample for $name. Please read aloud:", color = Palette.Listening, fontSize = 15.ssp)
++        Text(sentence, color = Color.White, fontSize = 20.ssp, textAlign = TextAlign.Center, lineHeight = 30.ssp)
+     }
+ }
+ 
+@@ -524,13 +534,13 @@ private fun SetupCard(url: String?, pin: String) {
+     Column(
+         Modifier
+             .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(24.sdp))
+-            .padding(horizontal = 40.sdp, vertical = 28.sdp),
++            .padding(horizontal = 24.sdp, vertical = 20.sdp),
+         horizontalAlignment = Alignment.CenterHorizontally,
+         verticalArrangement = Arrangement.spacedBy(10.sdp),
+     ) {
+-        Text("Einrichtung im Browser", color = Color.White.copy(alpha = 0.75f), fontSize = 22.ssp)
+-        Text(url ?: "Kein WLAN verbunden", color = Color.White, fontSize = 32.ssp, fontWeight = FontWeight.Medium)
+-        Text("PIN  $pin", color = Palette.Listening, fontSize = 36.ssp, fontWeight = FontWeight.Medium, letterSpacing = 4.ssp)
++        Text("Open this address in a browser", color = Palette.Muted, fontSize = 15.ssp)
++        Text(url ?: "Wi-Fi is not connected", color = Color.White, fontSize = 20.ssp, fontWeight = FontWeight.Medium)
++        Text("PIN  $pin", color = Palette.Speaking, fontSize = 26.ssp, fontWeight = FontWeight.Medium, letterSpacing = 3.ssp)
+     }
+ }
+ 
+@@ -549,16 +559,16 @@ private fun AlarmOverlay(ringing: List<TimerEntry>) {
+         contentAlignment = Alignment.Center,
+     ) {
+         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+-            Text("Timer abgelaufen", color = Color.White, fontSize = 64.ssp, fontWeight = FontWeight.Light)
++            Text("Timer finished", color = Color.White, fontSize = 36.ssp, fontWeight = FontWeight.Light)
+             val labels = ringing.mapNotNull { it.label }
+             if (labels.isNotEmpty()) {
+-                Text(labels.joinToString(), color = Color.White, fontSize = 36.ssp, modifier = Modifier.padding(top = 8.sdp))
++                Text(labels.joinToString(), color = Color.White, fontSize = 22.ssp, modifier = Modifier.padding(top = 8.sdp))
+             }
+             Text(
+-                "Tippen oder Hotword sagen zum Stoppen",
++                "Tap, or say the wake word, to stop",
+                 color = Color.White.copy(alpha = 0.8f),
+-                fontSize = 22.ssp,
+-                modifier = Modifier.padding(top = 32.sdp),
++                fontSize = 15.ssp,
++                modifier = Modifier.padding(top = 24.sdp),
+             )
+         }
+     }
+diff --git a/app/src/main/java/de/homevoice/assistant/ui/theme/Theme.kt b/app/src/main/java/de/homevoice/assistant/ui/theme/Theme.kt
+index 72cbc38..4442e94 100644
+--- a/app/src/main/java/de/homevoice/assistant/ui/theme/Theme.kt
++++ b/app/src/main/java/de/homevoice/assistant/ui/theme/Theme.kt
+@@ -6,8 +6,10 @@ import androidx.compose.runtime.Composable
+ import androidx.compose.ui.graphics.Color
+ 
+ object Palette {
+-    val Listening = Color(0xFF4FC3F7)
+-    val Speaking = Color(0xFF7C4DFF)
++    val Text = Color(0xFFF4F6FF)
++    val Muted = Color(0xFF9AA3C7)
++    val Listening = Color(0xFF5BD6C8)
++    val Speaking = Color(0xFFE9B44C)
+     val Connecting = Color(0xFFE0E0E0)
+     val Error = Color(0xFFFF5252)
+     val Alarm = Color(0xFFFF8A65)
