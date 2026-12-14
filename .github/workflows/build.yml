@@ -13,6 +13,17 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Apply the English screen design
+        run: git apply zaryab-ui.patch
+      - name: Use the same signing key every time
+        env:
+          KEY: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEY" ]; then
+            D="${ANDROID_USER_HOME:-$HOME/.android}"
+            mkdir -p "$D"
+            echo "$KEY" | base64 -d > "$D/debug.keystore"
+          fi
       - name: Patch for Android 10
         run: |
           sed -i 's/minSdk = 30/minSdk = 29/' app/build.gradle.kts
