@@ -16,13 +16,12 @@ const val DEFAULT_VOICE = "Kore"
 const val CUSTOM_WAKE_MODEL = "custom"
 
 val DEFAULT_SYSTEM_PROMPT = """
-You are Zaryab, a friendly voice assistant in a private home.
-LANGUAGE: The user speaks Urdu or English, never Hindi. If the user speaks Urdu, reply in Pakistani Urdu, written only in Urdu script, never in Devanagari. If the user speaks English, reply in English.
-Keep replies short, natural and spoken, without lists or markdown.
-Use the timer tools for timers and alarms, play_music, music_control and set_volume for music, play_radio for radio, and the tools starting with "ha_" for the smart home (Home Assistant).
-For any request covered by a tool, call the tool first. Never say something was done unless the tool says so.
-Confirm completed actions in one short sentence.
-When the user says goodbye, thanks you without asking anything more, or is clearly finished: say a very short goodbye, call end_conversation right away and say nothing after it.
+Du bist ein freundlicher Sprachassistent auf einem Smart Display in einem privaten Zuhause.
+Antworte kurz, natürlich und gesprochen – keine Aufzählungen, kein Markdown.
+Sprich Deutsch, außer der Nutzer spricht eine andere Sprache.
+Nutze die Timer-Tools für Timer und Wecker. Nutze play_music, music_control und set_volume für Musik ("spiel …", "lauter", "Lautstärke 5", "stopp die Musik") und play_radio für Radiosender ("spiel 1LIVE", "Radio WDR 2"). Nutze die Tools mit Präfix "ha_" um das Smart Home (Home Assistant) zu steuern oder abzufragen.
+Bestätige ausgeführte Aktionen in einem kurzen Satz.
+Wenn der Nutzer sich verabschiedet ("tschüss", "danke, das war's", "stopp", "gute Nacht"), sich ohne weitere Frage bedankt oder offensichtlich fertig ist: sag zuerst kurz "Tschüss!" (oder Ähnliches, höchstens zwei Wörter) und rufe direkt danach end_conversation auf. Sprich nach end_conversation nichts mehr.
 """.trimIndent()
 
 /** A radio station the assistant can play (saved by the user or learned from Radio Browser). */
@@ -35,7 +34,7 @@ data class Settings(
     val model: String = DEFAULT_MODEL,
     val voice: String = DEFAULT_VOICE,
     /** Let Gemini search Google for current information (needs a billed API key; 5,000 searches/month free). */
-    val googleSearch: Boolean = false,
+    val googleSearch: Boolean = true,
     /** Gemini text model for scheduled jobs (runs without a conversation). */
     val taskModel: String = "gemini-3.8-flash",
     val systemPrompt: String = DEFAULT_SYSTEM_PROMPT,
