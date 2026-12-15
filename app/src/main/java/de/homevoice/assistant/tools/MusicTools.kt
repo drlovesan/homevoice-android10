@@ -33,8 +33,10 @@ fun musicTools(
     ToolHandler(
         declaration(
             "music_control",
-            "Steuert die laufende Musik: pause (auch für 'stopp'), resume, next, previous.",
-            mapOf("action" to ("STRING" to "pause, resume, next oder previous")),
+            "Steuert die laufende Musik oder Audiowiedergabe (auch Adhan/Quran/externe Apps wie VLC oder YouTube Music): " +
+                "pause (auch für 'stopp'), resume, next (bei play_quran: nächster Vers), previous (vorheriger Vers), " +
+                "repeat (auch 'replay' - wiederholt den aktuellen Vers/das aktuelle Stück von vorne).",
+            mapOf("action" to ("STRING" to "pause, resume, next, previous, repeat oder replay")),
             required = listOf("action"),
         )
     ) { args ->
