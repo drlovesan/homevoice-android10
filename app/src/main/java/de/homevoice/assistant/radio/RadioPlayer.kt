@@ -81,6 +81,24 @@ class RadioPlayer(private val context: Context) {
         start(station)
     }
 
+    /**
+     * Plays a sequence of one or more URLs back to back under one station name (e.g. a Quran
+     * recitation followed by its translation audio). Falls back to [play] for a single item.
+     */
+    fun playSequence(name: String, urls: List<String>) {
+        require(urls.isNotEmpty()) { "No audio URL given" }
+        retries = 0
+        val station = RadioStation(name, urls.first())
+        _station.value = station
+        songTitle = null
+        val p = player()
+        p.setMediaItems(urls.map { MediaItem.fromUri(it) })
+        p.prepare()
+        p.play()
+        publish()
+        Log.i(TAG, "Radio: $name (${urls.size} item(s), first ${urls.first()})")
+    }
+
     private fun start(station: RadioStation) {
         _station.value = station
         songTitle = null
@@ -101,6 +119,25 @@ class RadioPlayer(private val context: Context) {
         val s = _station.value ?: return
         // A live stream that was paused for long is stale: reconnect instead of resuming old data.
         if (p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED) start(s) else p.play()
+    }
+
+    /** Restarts the current item from the beginning (e.g. "repeat that ayat/track again"). */
+    fun replay() {
+        val p = player ?: return
+        if (_station.value == null) return
+        p.seekTo(p.currentMediaItemIndex, 0L)
+        p.play()
+    }
+
+    /** Moves to the next/previous item in a multi-item playback (e.g. the next ayah of a Surah). */
+    fun next() {
+        val p = player ?: return
+        if (p.hasNextMediaItem()) p.seekToNextMediaItem()
+    }
+
+    fun previous() {
+        val p = player ?: return
+        if (p.hasPreviousMediaItem()) p.seekToPreviousMediaItem()
     }
 
     fun stop() {
