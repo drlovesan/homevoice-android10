@@ -80,7 +80,10 @@ class MusicPlayer(
                     "pause", "stop" -> radio.pause()
                     "resume", "play" -> radio.resume()
                     "toggle" -> if (radio.nowPlaying.value?.isPlaying == true) radio.pause() else radio.resume()
-                    else -> throw IllegalArgumentException("Beim Radio gibt es kein nächstes/vorheriges Lied")
+                    "repeat", "replay" -> radio.replay()
+                    "next" -> radio.next()
+                    "previous" -> radio.previous()
+                    else -> throw IllegalArgumentException("Unbekannte Aktion: $action")
                 }
             }
             return
