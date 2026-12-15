@@ -17,7 +17,9 @@ import de.homevoice.assistant.timer.AndroidAlarmScheduler
 import de.homevoice.assistant.timer.PrefsTimerStore
 import de.homevoice.assistant.timer.TimerManager
 import de.homevoice.assistant.tools.ToolRegistry
+import de.homevoice.assistant.tools.IslamicApiClient
 import de.homevoice.assistant.tools.conversationTools
+import de.homevoice.assistant.tools.islamicTools
 import de.homevoice.assistant.tools.musicTools
 import de.homevoice.assistant.tools.radioTools
 import de.homevoice.assistant.tools.speakerTools
@@ -92,6 +94,8 @@ class AppContainer(app: Application) {
 
     val radioBrowser = RadioBrowser(restHttp)
 
+    val islamicApi = IslamicApiClient(restHttp, settings)
+
     val spotifyTokens = PrefsSpotifyTokenStore(app)
 
     val music = MusicPlayer(
@@ -156,6 +160,7 @@ class AppContainer(app: Application) {
         tools.setGroup("timer", timerTools(timerManager))
         tools.setGroup("music", musicTools(music, mediaSessions, settings, radio))
         tools.setGroup("radio", radioTools(radio, radioBrowser, settings))
+        tools.setGroup("islamic", islamicTools(islamicApi, radio, settings))
         tools.setGroup("speaker", speakerTools(controller))
         tools.setGroup("memory", memoryTools(memory) { controller.currentSpeakerName() })
         tools.setGroup("tasks", taskTools(tasks, { controller.currentSpeakerName() }) { text ->
