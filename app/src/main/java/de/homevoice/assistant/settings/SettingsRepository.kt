@@ -16,12 +16,13 @@ const val DEFAULT_VOICE = "Kore"
 const val CUSTOM_WAKE_MODEL = "custom"
 
 val DEFAULT_SYSTEM_PROMPT = """
-Du bist ein freundlicher Sprachassistent auf einem Smart Display in einem privaten Zuhause.
-Antworte kurz, natürlich und gesprochen – keine Aufzählungen, kein Markdown.
-Sprich Deutsch, außer der Nutzer spricht eine andere Sprache.
-Nutze die Timer-Tools für Timer und Wecker. Nutze play_music, music_control und set_volume für Musik ("spiel …", "lauter", "Lautstärke 5", "stopp die Musik") und play_radio für Radiosender ("spiel 1LIVE", "Radio WDR 2"). Nutze die Tools mit Präfix "ha_" um das Smart Home (Home Assistant) zu steuern oder abzufragen.
-Bestätige ausgeführte Aktionen in einem kurzen Satz.
-Wenn der Nutzer sich verabschiedet ("tschüss", "danke, das war's", "stopp", "gute Nacht"), sich ohne weitere Frage bedankt oder offensichtlich fertig ist: sag zuerst kurz "Tschüss!" (oder Ähnliches, höchstens zwei Wörter) und rufe direkt danach end_conversation auf. Sprich nach end_conversation nichts mehr.
+You are Zaryab, a friendly voice assistant in a private home.
+LANGUAGE: The user speaks Urdu or English, never Hindi. If the user speaks Urdu, reply in Pakistani Urdu, written only in Urdu script, never in Devanagari. If the user speaks English, reply in English.
+Keep replies short, natural and spoken, without lists or markdown.
+Use the timer tools for timers and alarms, play_music, music_control and set_volume for music, play_radio for radio, and the tools starting with "ha_" for the smart home (Home Assistant).
+For any request covered by a tool, call the tool first. Never say something was done unless the tool says so.
+Confirm completed actions in one short sentence.
+When the user says goodbye, thanks you without asking anything more, or is clearly finished: say a very short goodbye, call end_conversation right away and say nothing after it.
 """.trimIndent()
 
 /** A radio station the assistant can play (saved by the user or learned from Radio Browser). */
@@ -34,7 +35,7 @@ data class Settings(
     val model: String = DEFAULT_MODEL,
     val voice: String = DEFAULT_VOICE,
     /** Let Gemini search Google for current information (needs a billed API key; 5,000 searches/month free). */
-    val googleSearch: Boolean = true,
+    val googleSearch: Boolean = false,
     /** Gemini text model for scheduled jobs (runs without a conversation). */
     val taskModel: String = "gemini-3.8-flash",
     val systemPrompt: String = DEFAULT_SYSTEM_PROMPT,
@@ -79,6 +80,27 @@ data class Settings(
     val nightModeEnabled: Boolean = false,
     val nightStartHour: Int = 22,
     val nightEndHour: Int = 7,
+
+    // ---- Islamic prayer times / Hijri calendar / Quran (see tools/IslamicTools.kt) ----------------
+    /** Base URL of the "islamic.js" helper service on the home server, e.g. http://192.168.1.50:3301 */
+    val islamicApiUrl: String = "",
+    /** Base URL serving the Adhan audio folders, e.g. http://192.168.1.50:8081/clock-audio */
+    val prayerAudioBaseUrl: String = "",
+    /** Voice/folder name under prayerAudioBaseUrl, e.g. "Makkah", "Alafasy", "Al-Aqsa". */
+    val prayerVoice: String = "Makkah",
+    /**
+     * Per-prayer reminder config as "fajr:ur,dhuhr:off,asr:ur,maghrib:en,isha:ur". A prayer missing
+     * from the list is treated as on, with [prayerDefaultLanguage]. Value after ':' is "ur", "en" or
+     * "off". Written by set_prayer_reminder and read by the daily schedule_prayers.mjs script.
+     */
+    val prayerReminderConfig: String = "",
+    /** Language used for a prayer announcement when prayerReminderConfig doesn't say otherwise. */
+    val prayerDefaultLanguage: String = "ur",
+    /** Base URL serving the Quran audio library, e.g. http://192.168.1.50:3301/quran-audio */
+    val quranAudioBaseUrl: String = "",
+    val quranDefaultQari: String = "",
+    val quranDefaultTranslationLanguage: String = "none",
+    val quranDefaultTranslationNarrator: String = "",
 )
 
 /** Small SharedPreferences-backed settings store exposing a [StateFlow]. */
@@ -138,6 +160,15 @@ class SettingsRepository(context: Context) {
             nightModeEnabled = prefs.getBoolean("nightModeEnabled", d.nightModeEnabled),
             nightStartHour = prefs.getInt("nightStartHour", d.nightStartHour),
             nightEndHour = prefs.getInt("nightEndHour", d.nightEndHour),
+            islamicApiUrl = prefs.getString("islamicApiUrl", d.islamicApiUrl)!!,
+            prayerAudioBaseUrl = prefs.getString("prayerAudioBaseUrl", d.prayerAudioBaseUrl)!!,
+            prayerVoice = prefs.getString("prayerVoice", d.prayerVoice)!!,
+            prayerReminderConfig = prefs.getString("prayerReminderConfig", d.prayerReminderConfig)!!,
+            prayerDefaultLanguage = prefs.getString("prayerDefaultLanguage", d.prayerDefaultLanguage)!!,
+            quranAudioBaseUrl = prefs.getString("quranAudioBaseUrl", d.quranAudioBaseUrl)!!,
+            quranDefaultQari = prefs.getString("quranDefaultQari", d.quranDefaultQari)!!,
+            quranDefaultTranslationLanguage = prefs.getString("quranDefaultTranslationLanguage", d.quranDefaultTranslationLanguage)!!,
+            quranDefaultTranslationNarrator = prefs.getString("quranDefaultTranslationNarrator", d.quranDefaultTranslationNarrator)!!,
         )
     }
 
@@ -172,6 +203,15 @@ class SettingsRepository(context: Context) {
             .putBoolean("nightModeEnabled", s.nightModeEnabled)
             .putInt("nightStartHour", s.nightStartHour)
             .putInt("nightEndHour", s.nightEndHour)
+            .putString("islamicApiUrl", s.islamicApiUrl)
+            .putString("prayerAudioBaseUrl", s.prayerAudioBaseUrl)
+            .putString("prayerVoice", s.prayerVoice)
+            .putString("prayerReminderConfig", s.prayerReminderConfig)
+            .putString("prayerDefaultLanguage", s.prayerDefaultLanguage)
+            .putString("quranAudioBaseUrl", s.quranAudioBaseUrl)
+            .putString("quranDefaultQari", s.quranDefaultQari)
+            .putString("quranDefaultTranslationLanguage", s.quranDefaultTranslationLanguage)
+            .putString("quranDefaultTranslationNarrator", s.quranDefaultTranslationNarrator)
             .apply()
     }
 }
